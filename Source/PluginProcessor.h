@@ -73,6 +73,7 @@ private:
 	std::atomic<float>* warmthParam = nullptr;
 	std::atomic<float>* stereoModeParam = nullptr;
 	std::atomic<float>* paulStretchParam = nullptr;
+	std::atomic<float>* stretchMixParam = nullptr;
 
 	double currentSampleRate = 44100.0;
 	juce::SmoothedValue<float> mixSmoothed;
@@ -82,6 +83,7 @@ private:
 	juce::SmoothedValue<float> warpSmoothed;
 	juce::SmoothedValue<float> warmthSmoothed;
 	juce::SmoothedValue<float> paulStretchSmoothed;
+	juce::SmoothedValue<float> stretchMixSmoothed;
 
     // Delay States
 	std::vector<float> delayBufferL;

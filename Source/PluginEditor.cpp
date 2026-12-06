@@ -3,14 +3,15 @@
 
 namespace
 {
-    const std::array<std::pair<const char*, const char*>, 7> kSliderSpecs{ {
+    const std::array<std::pair<const char*, const char*>, 8> kSliderSpecs{ {
         { "mix",       "Mix" },
         { "smear",     "Smear" },
         { "feedback",  "Feedback" },
         { "delayTime", "Delay (ms)" },
         { "warp",      "Warp" },
         { "warmth",    "Warmth (Hz)" },
-		{ "paulStretch", "Paul Stretch"}
+		{ "paulStretch", "Paul Stretch"},
+		{ "stretchMix", "Stretch Mix" }
     } };
 }
 

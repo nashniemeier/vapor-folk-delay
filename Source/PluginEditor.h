@@ -39,7 +39,7 @@ private:
     };
 
     // Order matches: mix, smear, feedback, delayTime, warp, warmth
-    std::array<ParameterControl, 7> controls;
+    std::array<ParameterControl, 8> controls;
 
     juce::Label stereoModeLabel;
     juce::ComboBox stereoModeBox;

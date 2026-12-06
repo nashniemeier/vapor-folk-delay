@@ -34,6 +34,7 @@ VaporFolkDelayAudioProcessor::VaporFolkDelayAudioProcessor()
     warmthParam = apvts.getRawParameterValue("warmth");
     stereoModeParam = apvts.getRawParameterValue("stereoMode");
 	paulStretchParam = apvts.getRawParameterValue("paulStretch");
+	stretchMixParam = apvts.getRawParameterValue("stretchMix");
 }
 
 
@@ -118,6 +119,7 @@ void VaporFolkDelayAudioProcessor::prepareToPlay (double sampleRate, int samples
 	warpSmoothed.reset(sampleRate, 0.02);
 	feedbackSmoothed.reset(sampleRate, 0.02);
 	paulStretchSmoothed.reset(sampleRate, 0.02);
+	stretchMixSmoothed.reset(sampleRate, 0.02);
 
     mixSmoothed.setCurrentAndTargetValue(mixParam->load());
     smearSmoothed.setCurrentAndTargetValue(smearParam->load());
@@ -126,6 +128,7 @@ void VaporFolkDelayAudioProcessor::prepareToPlay (double sampleRate, int samples
 	warpSmoothed.setCurrentAndTargetValue(warpParam->load());
 	feedbackSmoothed.setCurrentAndTargetValue(feedbackParam->load());
 	paulStretchSmoothed.setCurrentAndTargetValue(paulStretchParam->load());
+	stretchMixSmoothed.setCurrentAndTargetValue(stretchMixParam->load());
 
 	// Initialize delay buffer
 	int maxDelaySamples = static_cast<int>(std::ceil (2.1 * sampleRate)) + 4;
@@ -216,6 +219,7 @@ void VaporFolkDelayAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     warpSmoothed.setTargetValue(warpParam->load());
     warmthSmoothed.setTargetValue(warmthParam->load());
     paulStretchSmoothed.setTargetValue(paulStretchParam->load());
+	stretchMixSmoothed.setTargetValue(stretchMixParam->load());
 
     const int stereoMode = (stereoModeParam != nullptr)
         ? static_cast<int> (std::lround(stereoModeParam->load()))
@@ -255,8 +259,9 @@ void VaporFolkDelayAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         const float warp = warpSmoothed.getNextValue();
         const float warmth = warmthSmoothed.getNextValue();
         const float paulStretch = paulStretchSmoothed.getNextValue();
+        const float stretchMix = stretchMixSmoothed.getNextValue();
 
-        const int bufSize = static_cast<int>(delayBufferL.size());
+        const int bufSize = static_cast<int> (delayBufferL.size());
         const float safeFeedback = juce::jlimit(0.0f, 0.95f, feedback);
 
         constexpr double warpRateHz = 0.85;
@@ -309,11 +314,10 @@ void VaporFolkDelayAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
             grainBufferR[static_cast<size_t> (grainWriteIndex)] = dryR + filteredR * 0.35f;
 
             const float stretchAmount = std::abs(paulStretch);
-            const double grainSeconds = 0.08 + 0.14 * static_cast<double> (stretchAmount); // ~80 ms up to ~220 ms
+            const double grainSeconds = 0.08 + 0.14 * static_cast<double> (stretchAmount);
             const int grainLengthSamples = juce::jmax(64, static_cast<int> (grainSeconds * currentSampleRate));
             const int hopIntervalSamples = juce::jmax(32, grainLengthSamples / 4);
 
-            // Negative paulStretch -> slower playback rate (down to ~0.25x); positive -> faster (up to ~2.5x)
             const double stretchRate = (paulStretch < 0.0f)
                 ? juce::jmap(static_cast<double>(paulStretch), -1.0, 0.0, 0.25, 1.0)
                 : juce::jmap(static_cast<double>(paulStretch), 0.0, 1.0, 1.0, 2.5);
@@ -387,15 +391,17 @@ void VaporFolkDelayAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
             }
 
             const float activeBoost = 1.0f + stretchAmount * 0.5f;
-            const float smearGain = smear * 0.6f * activeBoost;
+            const float stretchScale = 0.4f + stretchMix * 1.2f;
+            const float smearGain = smear * 0.6f * activeBoost * stretchScale;
             smearedL *= smearGain;
             smearedR *= smearGain;
 
             grainWriteIndex = (grainWriteIndex + 1) % grainBufSize;
         }
 
-        const float wetL = filteredL + smearedL;
-        const float wetR = filteredR + smearedR;
+        const float bodyScale = 1.0f - stretchMix * 0.85f;
+        const float wetL = filteredL * bodyScale + smearedL;
+        const float wetR = filteredR * bodyScale + smearedR;
 
         float nextInL = dryL;
         float nextInR = dryR;
@@ -531,6 +537,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout VaporFolkDelayAudioProcessor
 		"Paul Stretch",
 		juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f, 1.0f),
 		0.0f));
+	layout.add(std::make_unique<juce::AudioParameterFloat>(
+		juce::ParameterID{ "stretchMix", 1 },
+		"Stretch Mix",
+		juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f, 1.0f),
+		0.5f));
     
 	return layout;
 }
