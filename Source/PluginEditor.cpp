@@ -3,7 +3,7 @@
 
 namespace
 {
-    const std::array<std::pair<const char*, const char*>, 8> kSliderSpecs{ {
+    const std::array<std::pair<const char*, const char*>, 10> kSliderSpecs{ {
         { "mix",       "Mix" },
         { "smear",     "Smear" },
         { "feedback",  "Feedback" },
@@ -11,7 +11,9 @@ namespace
         { "warp",      "Warp" },
         { "warmth",    "Warmth (Hz)" },
 		{ "paulStretch", "Paul Stretch"},
-		{ "stretchMix", "Stretch Mix" }
+		{ "stretchMix", "Stretch Mix" },
+		{ "pitchSteps", "Pitch Steps" },
+		{ "dryMix", "Dry Mix"  }
     } };
 }
 
@@ -72,7 +74,7 @@ void VaporFolkDelayAudioProcessorEditor::resized()
     area.removeFromBottom(10);
 
     constexpr int numCols = 4;
-    constexpr int numRows = 2;
+    constexpr int numRows = 3;
     const int colWidth = area.getWidth() / numCols;
     const int rowHeight = area.getHeight() / numRows;
 

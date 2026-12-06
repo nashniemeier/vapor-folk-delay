@@ -35,6 +35,8 @@ VaporFolkDelayAudioProcessor::VaporFolkDelayAudioProcessor()
     stereoModeParam = apvts.getRawParameterValue("stereoMode");
 	paulStretchParam = apvts.getRawParameterValue("paulStretch");
 	stretchMixParam = apvts.getRawParameterValue("stretchMix");
+	pitchStepsParam = apvts.getRawParameterValue("pitchSteps");
+	dryMixParam = apvts.getRawParameterValue("dryMix");
 }
 
 
@@ -108,6 +110,16 @@ void VaporFolkDelayAudioProcessor::changeProgramName (int index, const juce::Str
 //==============================================================================
 void VaporFolkDelayAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    const int pitchBufLen = juce::jmax(1, static_cast<int> (sampleRate * 4.0));
+    pitchBufferL.assign(static_cast<size_t> (pitchBufLen), 0.0f);
+    pitchBufferR.assign(static_cast<size_t> (pitchBufLen), 0.0f);
+    pitchWriteIndex = 0;
+
+    pitchReadPosA = 0.0;
+    pitchReadPosB = static_cast<double> (pitchBufLen / 2);
+    pitchCrossfade = 0.0f;
+    usingHeadA = true;
+
     // Use this method as the place to do any pre-playback
     // initialisation that you need..
 	currentSampleRate = sampleRate;
@@ -120,6 +132,9 @@ void VaporFolkDelayAudioProcessor::prepareToPlay (double sampleRate, int samples
 	feedbackSmoothed.reset(sampleRate, 0.02);
 	paulStretchSmoothed.reset(sampleRate, 0.02);
 	stretchMixSmoothed.reset(sampleRate, 0.02);
+	pitchStepsSmoothed.reset(sampleRate, 0.03);
+	dryMixSmoothed.reset(sampleRate, 0.02);
+
 
     mixSmoothed.setCurrentAndTargetValue(mixParam->load());
     smearSmoothed.setCurrentAndTargetValue(smearParam->load());
@@ -129,6 +144,8 @@ void VaporFolkDelayAudioProcessor::prepareToPlay (double sampleRate, int samples
 	feedbackSmoothed.setCurrentAndTargetValue(feedbackParam->load());
 	paulStretchSmoothed.setCurrentAndTargetValue(paulStretchParam->load());
 	stretchMixSmoothed.setCurrentAndTargetValue(stretchMixParam->load());
+	pitchStepsSmoothed.setCurrentAndTargetValue(pitchStepsParam->load());
+	dryMixSmoothed.setCurrentAndTargetValue(dryMixParam->load());
 
 	// Initialize delay buffer
 	int maxDelaySamples = static_cast<int>(std::ceil (2.1 * sampleRate)) + 4;
@@ -220,6 +237,8 @@ void VaporFolkDelayAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     warmthSmoothed.setTargetValue(warmthParam->load());
     paulStretchSmoothed.setTargetValue(paulStretchParam->load());
 	stretchMixSmoothed.setTargetValue(stretchMixParam->load());
+    pitchStepsSmoothed.setTargetValue(pitchStepsParam != nullptr ? pitchStepsParam->load() : 0.0f);
+    dryMixSmoothed.setTargetValue(dryMixParam != nullptr ? dryMixParam->load() : 1.0f);
 
     const int stereoMode = (stereoModeParam != nullptr)
         ? static_cast<int> (std::lround(stereoModeParam->load()))
@@ -424,15 +443,94 @@ void VaporFolkDelayAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
             delayWriteIndex = (delayWriteIndex + 1) % bufSize;
         }
 
+        const float pitchSemitones = pitchStepsSmoothed.getNextValue();
+        const float dryLevel = dryMixSmoothed.getNextValue();
+
+        // Quarter-step pitch ratio: each 0.5 step is half a semitone
+        const double pitchRatio = std::pow(2.0, static_cast<double> (pitchSemitones) / 12.0);
+        const int pBufSize = static_cast<int> (pitchBufferL.size());
+
+        float pitchedL = wetL;
+        float pitchedR = wetR;
+
+        if (pBufSize > 8 && pitchSemitones < -0.001f)
+        {
+            pitchBufferL[static_cast<size_t>(pitchWriteIndex)] = wetL;
+            pitchBufferR[static_cast<size_t>(pitchWriteIndex)] = wetR;
+
+            const double activeReadPos = usingHeadA ? pitchReadPosA : pitchReadPosB;
+            const double distance = std::fmod(
+                static_cast<double>(pitchWriteIndex) - activeReadPos + static_cast<double>(pBufSize),
+                static_cast<double>(pBufSize));
+
+            // Swap to the standby head before the active head collides with the write pointer
+            if (distance < static_cast<double>(pBufSize) * 0.05 || distance > static_cast<double>(pBufSize) * 0.90)
+            {
+                usingHeadA = !usingHeadA;
+                pitchCrossfade = 1.0f;
+
+                const double safeLag = static_cast<double>(pBufSize) * 0.25;
+                double newPos = static_cast<double>(pitchWriteIndex) - safeLag;
+                while (newPos < 0.0)
+                    newPos += static_cast<double>(pBufSize);
+
+                if (usingHeadA)
+                    pitchReadPosA = newPos;
+                else
+                    pitchReadPosB = newPos;
+            }
+
+            const float sampleAL = readInterpolated(pitchBufferL, pitchReadPosA);
+            const float sampleAR = readInterpolated(pitchBufferR, pitchReadPosA);
+            const float sampleBL = readInterpolated(pitchBufferL, pitchReadPosB);
+            const float sampleBR = readInterpolated(pitchBufferR, pitchReadPosB);
+
+            if (pitchCrossfade > 0.0f)
+            {
+                const float step = 1.0f / static_cast<float>(juce::jmax(1, static_cast<int>(currentSampleRate * 0.025)));
+                pitchCrossfade = juce::jmax(0.0f, pitchCrossfade - step);
+            }
+
+            // pitchCrossfade == 1.0f right after a swap -> 100% on the newly activated head; decays to 0.0f
+            const float weightNew = 1.0f - pitchCrossfade * 0.0f; // when active is already chosen below:
+            const float activeWeight = 1.0f - pitchCrossfade * 0.5f;
+            const float standbyWeight = pitchCrossfade * 0.5f;
+
+            if (usingHeadA)
+            {
+                pitchedL = sampleAL * activeWeight + sampleBL * standbyWeight;
+                pitchedR = sampleAR * activeWeight + sampleBR * standbyWeight;
+            }
+            else
+            {
+                pitchedL = sampleBL * activeWeight + sampleAL * standbyWeight;
+                pitchedR = sampleBR * activeWeight + sampleAR * standbyWeight;
+            }
+
+            pitchReadPosA += pitchRatio;
+            while (pitchReadPosA >= static_cast<double>(pBufSize))
+                pitchReadPosA -= static_cast<double>(pBufSize);
+            while (pitchReadPosA < 0.0)
+                pitchReadPosA += static_cast<double>(pBufSize);
+
+            pitchReadPosB += pitchRatio;
+            while (pitchReadPosB >= static_cast<double>(pBufSize))
+                pitchReadPosB -= static_cast<double>(pBufSize);
+            while (pitchReadPosB < 0.0)
+                pitchReadPosB += static_cast<double>(pBufSize);
+
+            pitchWriteIndex = (pitchWriteIndex + 1) % pBufSize;
+        }
+
         if (totalNumInputChannels > 0)
         {
-            const float outL = dryL * (1.0f - mix) + wetL * mix;
+            const float outL = dryL * dryLevel + pitchedL * mix;
             buffer.setSample(0, i, outL);
         }
 
         if (totalNumInputChannels > 1)
         {
-            const float outR = dryR * (1.0f - mix) + wetR * mix;
+            const float outR = dryR * dryLevel + pitchedR * mix;
             buffer.setSample(1, i, outR);
         }
     }
@@ -542,6 +640,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout VaporFolkDelayAudioProcessor
 		"Stretch Mix",
 		juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f, 1.0f),
 		0.5f));
+	layout.add(std::make_unique<juce::AudioParameterFloat>(
+		juce::ParameterID{ "pitchSteps", 1 },
+		"Pitch Steps",
+		juce::NormalisableRange<float>(-24.0f, 0.0f, 0.5f, 1.0f),
+		0.0f));
+	layout.add(std::make_unique<juce::AudioParameterFloat>(
+		juce::ParameterID{ "dryMix", 1 },
+		"Dry Mix",
+		juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f, 1.0f),
+		1.0f));
     
 	return layout;
 }

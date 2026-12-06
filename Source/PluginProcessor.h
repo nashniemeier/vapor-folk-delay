@@ -74,6 +74,8 @@ private:
 	std::atomic<float>* stereoModeParam = nullptr;
 	std::atomic<float>* paulStretchParam = nullptr;
 	std::atomic<float>* stretchMixParam = nullptr;
+	std::atomic<float>* pitchStepsParam = nullptr;
+	std::atomic<float>* dryMixParam = nullptr;
 
 	double currentSampleRate = 44100.0;
 	juce::SmoothedValue<float> mixSmoothed;
@@ -84,6 +86,18 @@ private:
 	juce::SmoothedValue<float> warmthSmoothed;
 	juce::SmoothedValue<float> paulStretchSmoothed;
 	juce::SmoothedValue<float> stretchMixSmoothed;
+	juce::SmoothedValue<float> pitchStepsSmoothed;
+	juce::SmoothedValue<float> dryMixSmoothed;
+
+    // Pitch shift things
+    std::vector<float> pitchBufferL;
+	std::vector<float> pitchBufferR;
+    int pitchWriteIndex = 0;
+
+	double pitchReadPosA = 0.0;
+	double pitchReadPosB = 0.0;
+	float pitchCrossfade = 0.0f;
+	bool usingHeadA = true;
 
     // Delay States
 	std::vector<float> delayBufferL;
