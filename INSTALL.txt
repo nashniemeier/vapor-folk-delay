@@ -1,0 +1,16 @@
+VaporFolkDelay (Windows x64) - Installation Guide
+
+1. Extract all files from this .zip archive to a folder on your PC.
+
+2. To use as a VST3 plugin (e.g., in FL Studio):
+   - Copy "VaporFolkDelay.vst3" into:
+     C:\Program Files\Common Files\VST3\
+   - Open FL Studio -> Options -> Manage plugins -> Find installed plugins.
+   - Search for "VaporFolkDelay" and load it on a Mixer insert.
+
+3. To run Standalone:
+   - Double-click "VaporFolkDelay.exe" and select your Audio/MIDI devices in Options.
+
+Troubleshooting:
+- If Windows blocks the file on first launch, click "More info" -> "Run anyway".
+- If it fails to start, install the latest "Microsoft Visual C++ Redistributable (x64)".
