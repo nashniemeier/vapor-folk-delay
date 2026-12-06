@@ -15,7 +15,7 @@ Input (Dry) ──► Circular Delay Buffer ──► Tape Warp (LFO) ──► 
 ## Delay & Routing
 - Delay (ms): Sets the base echo time between repeats. Smoothly interpolated so sweeping the knob bends pitch cleanly without clicks.
 
-Feedback: Controls how much of the processed wet signal is fed back into the delay line (capped safely at 95% to prevent runaway oscillation).
+- Feedback: Controls how much of the processed wet signal is fed back into the delay line (capped safely at 95% to prevent runaway oscillation).
 
 ## Stereo Mode:
 
@@ -38,6 +38,7 @@ Feedback: Controls how much of the processed wet signal is fed back into the del
   - Negative (< 0.0): Slows down grain playback speed (down to 0.25x), elongating notes into lush, frozen vaporwave pads.
 
   - Positive (> 0.0): Speeds up grain playback speed (up to 2.5x), scrubbing rapidly forward through recent audio.
+  - Note, Paul Stretch does not sound exactly like it would normally, and rather acts as a pitching effect. It is currently more experimental than reliable
 
 ## Output
 - Mix: Blends between the unaffected dry input (0%) and the fully processed delay/granular signal (100%).
