@@ -1,0 +1,536 @@
+/*
+  ==============================================================================
+
+    This file contains the basic framework code for a JUCE plugin processor.
+
+  ==============================================================================
+*/
+
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <algorithm>
+
+//==============================================================================
+VaporFolkDelayAudioProcessor::VaporFolkDelayAudioProcessor()
+#ifndef JucePlugin_PreferredChannelConfigurations
+     : AudioProcessor (BusesProperties()
+                     #if ! JucePlugin_IsMidiEffect
+                      #if ! JucePlugin_IsSynth
+                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                      #endif
+                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                     #endif
+                       ),
+#else
+    :
+#endif
+        apvts(*this, nullptr, "Parameters", createParameterLayout())
+{
+    mixParam = apvts.getRawParameterValue("mix");
+    smearParam = apvts.getRawParameterValue("smear");
+    feedbackParam = apvts.getRawParameterValue("feedback");
+    delayTimeParam = apvts.getRawParameterValue("delayTime");
+    warpParam = apvts.getRawParameterValue("warp");
+    warmthParam = apvts.getRawParameterValue("warmth");
+    stereoModeParam = apvts.getRawParameterValue("stereoMode");
+	paulStretchParam = apvts.getRawParameterValue("paulStretch");
+}
+
+
+
+VaporFolkDelayAudioProcessor::~VaporFolkDelayAudioProcessor()
+{
+}
+
+//==============================================================================
+const juce::String VaporFolkDelayAudioProcessor::getName() const
+{
+    return JucePlugin_Name;
+}
+
+bool VaporFolkDelayAudioProcessor::acceptsMidi() const
+{
+   #if JucePlugin_WantsMidiInput
+    return true;
+   #else
+    return false;
+   #endif
+}
+
+bool VaporFolkDelayAudioProcessor::producesMidi() const
+{
+   #if JucePlugin_ProducesMidiOutput
+    return true;
+   #else
+    return false;
+   #endif
+}
+
+bool VaporFolkDelayAudioProcessor::isMidiEffect() const
+{
+   #if JucePlugin_IsMidiEffect
+    return true;
+   #else
+    return false;
+   #endif
+}
+
+double VaporFolkDelayAudioProcessor::getTailLengthSeconds() const
+{
+    return 0.0;
+}
+
+int VaporFolkDelayAudioProcessor::getNumPrograms()
+{
+    return 1;   // NB: some hosts don't cope very well if you tell them there are 0 programs,
+                // so this should be at least 1, even if you're not really implementing programs.
+}
+
+int VaporFolkDelayAudioProcessor::getCurrentProgram()
+{
+    return 0;
+}
+
+void VaporFolkDelayAudioProcessor::setCurrentProgram (int index)
+{
+}
+
+const juce::String VaporFolkDelayAudioProcessor::getProgramName (int index)
+{
+    return {};
+}
+
+void VaporFolkDelayAudioProcessor::changeProgramName (int index, const juce::String& newName)
+{
+}
+
+//==============================================================================
+void VaporFolkDelayAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    // Use this method as the place to do any pre-playback
+    // initialisation that you need..
+	currentSampleRate = sampleRate;
+
+    mixSmoothed.reset(sampleRate, 0.02);
+	smearSmoothed.reset(sampleRate, 0.02);
+	delayTimeSmoothed.reset(sampleRate, 0.02);
+	warmthSmoothed.reset(sampleRate, 0.02);
+	warpSmoothed.reset(sampleRate, 0.02);
+	feedbackSmoothed.reset(sampleRate, 0.02);
+	paulStretchSmoothed.reset(sampleRate, 0.02);
+
+    mixSmoothed.setCurrentAndTargetValue(mixParam->load());
+    smearSmoothed.setCurrentAndTargetValue(smearParam->load());
+	delayTimeSmoothed.setCurrentAndTargetValue(delayTimeParam->load());
+	warmthSmoothed.setCurrentAndTargetValue(warmthParam->load());
+	warpSmoothed.setCurrentAndTargetValue(warpParam->load());
+	feedbackSmoothed.setCurrentAndTargetValue(feedbackParam->load());
+	paulStretchSmoothed.setCurrentAndTargetValue(paulStretchParam->load());
+
+	// Initialize delay buffer
+	int maxDelaySamples = static_cast<int>(std::ceil (2.1 * sampleRate)) + 4;
+	delayBufferL.resize(maxDelaySamples, 0.0f);
+	std::fill(delayBufferL.begin(), delayBufferL.end(), 0.0f);
+	delayBufferR.resize(maxDelaySamples, 0.0f);
+	std::fill(delayBufferR.begin(), delayBufferR.end(), 0.0f);
+	delayWriteIndex = 0;
+
+	// Initialize warmth filter
+    warpPhase = 0.0;
+
+    juce::dsp::ProcessSpec spec;
+    spec.sampleRate = sampleRate;
+	spec.maximumBlockSize = static_cast<juce::uint32> (samplesPerBlock);
+	spec.numChannels = 1; // We'll process each channel separately
+	
+	warmthFilterL.prepare(spec);
+	warmthFilterR.prepare(spec);
+	warmthFilterL.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
+	warmthFilterR.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
+    warmthFilterL.reset();
+	warmthFilterR.reset();
+
+    // Initialize smear
+	const int grainBufSize = static_cast<int> (std::ceil(1.5 * sampleRate)) + 4;
+	grainBufferL.assign(static_cast<size_t> (grainBufSize), 0.0f);
+	grainBufferR.assign(static_cast<size_t> (grainBufSize), 0.0f);
+	grainWriteIndex = 0;
+	grainSpawnCounter = 0;
+	grainRngState = 0x12345678u;
+
+	for (int g = 0; g < numGrains; ++g) {
+		grainsL[static_cast<size_t>(g)].active = false;
+		grainsR[static_cast<size_t>(g)].active = false;
+	}
+
+}
+
+void VaporFolkDelayAudioProcessor::releaseResources()
+{
+    // When playback stops, you can use this as an opportunity to free up any
+    // spare memory, etc.
+}
+
+#ifndef JucePlugin_PreferredChannelConfigurations
+bool VaporFolkDelayAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+  #if JucePlugin_IsMidiEffect
+    juce::ignoreUnused (layouts);
+    return true;
+  #else
+    // This is the place where you check if the layout is supported.
+    // In this template code we only support mono or stereo.
+    // Some plugin hosts, such as certain GarageBand versions, will only
+    // load plugins that support stereo bus layouts.
+    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
+     && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
+        return false;
+
+    // This checks if the input layout matches the output layout
+   #if ! JucePlugin_IsSynth
+    if (layouts.getMainOutputChannelSet() != layouts.getMainInputChannelSet())
+        return false;
+   #endif
+
+    return true;
+  #endif
+}
+#endif
+
+void VaporFolkDelayAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+{
+    juce::ignoreUnused(midiMessages);
+    juce::ScopedNoDenormals noDenormals;
+
+    const int numSamples = buffer.getNumSamples();
+    const int totalNumInputChannels = getTotalNumInputChannels();
+    const int totalNumOutputChannels = getTotalNumOutputChannels();
+
+    for (auto ch = totalNumInputChannels; ch < totalNumOutputChannels; ++ch)
+        buffer.clear(ch, 0, numSamples);
+
+    mixSmoothed.setTargetValue(mixParam->load());
+    smearSmoothed.setTargetValue(smearParam->load());
+    feedbackSmoothed.setTargetValue(feedbackParam->load());
+    delayTimeSmoothed.setTargetValue(delayTimeParam->load());
+    warpSmoothed.setTargetValue(warpParam->load());
+    warmthSmoothed.setTargetValue(warmthParam->load());
+    paulStretchSmoothed.setTargetValue(paulStretchParam->load());
+
+    const int stereoMode = (stereoModeParam != nullptr)
+        ? static_cast<int> (std::lround(stereoModeParam->load()))
+        : 0;
+
+    auto nextJitter = [this]() -> float
+        {
+            grainRngState = grainRngState * 1664525u + 1013904223u;
+            const float norm = static_cast<float> ((grainRngState >> 8) & 0x00FFFFFFu) / 16777216.0f;
+            return norm * 2.0f - 1.0f;
+        };
+
+    auto readInterpolated = [](const std::vector<float>& buf, double pos) -> float
+        {
+            const int size = static_cast<int> (buf.size());
+            if (size <= 2)
+                return 0.0f;
+
+            const double dSize = static_cast<double> (size);
+            while (pos < 0.0)
+                pos += dSize;
+            while (pos >= dSize)
+                pos -= dSize;
+
+            const int idx0 = static_cast<int>(pos) % size;
+            const int idx1 = (idx0 + 1) % size;
+            const float frac = static_cast<float>(pos - std::floor(pos));
+            return buf[static_cast<size_t>(idx0)] + frac * (buf[static_cast<size_t>(idx1)] - buf[static_cast<size_t>(idx0)]);
+        };
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float mix = mixSmoothed.getNextValue();
+        const float smear = smearSmoothed.getNextValue();
+        const float feedback = feedbackSmoothed.getNextValue();
+        const float delayTime = delayTimeSmoothed.getNextValue();
+        const float warp = warpSmoothed.getNextValue();
+        const float warmth = warmthSmoothed.getNextValue();
+        const float paulStretch = paulStretchSmoothed.getNextValue();
+
+        const int bufSize = static_cast<int>(delayBufferL.size());
+        const float safeFeedback = juce::jlimit(0.0f, 0.95f, feedback);
+
+        constexpr double warpRateHz = 0.85;
+        warpPhase += warpRateHz / currentSampleRate;
+        if (warpPhase >= 1.0)
+            warpPhase -= 1.0;
+
+        const float lfo = std::sin(static_cast<float> (warpPhase * juce::MathConstants<double>::twoPi));
+        const float warpOffsetSamples = lfo * warp * static_cast<float> (0.006 * currentSampleRate);
+
+        float delayedL = 0.0f;
+        float delayedR = 0.0f;
+
+        if (bufSize > 2)
+        {
+            const float maxDelay = static_cast<float> (bufSize - 2);
+            const float rawDelaySamples = static_cast<float> ((delayTime * 0.001) * currentSampleRate);
+            const float delaySamples = juce::jlimit(1.0f, maxDelay, rawDelaySamples + warpOffsetSamples);
+
+            float readPos = static_cast<float> (delayWriteIndex) - delaySamples;
+            while (readPos < 0.0f)
+                readPos += static_cast<float>(bufSize);
+
+            const int idx0 = static_cast<int>(readPos) % bufSize;
+            const int idx1 = (idx0 + 1) % bufSize;
+            const float frac = readPos - std::floor(readPos);
+
+            delayedL = delayBufferL[static_cast<size_t>(idx0)] + frac * (delayBufferL[static_cast<size_t>(idx1)] - delayBufferL[static_cast<size_t>(idx0)]);
+            delayedR = delayBufferR[static_cast<size_t>(idx0)] + frac * (delayBufferR[static_cast<size_t>(idx1)] - delayBufferR[static_cast<size_t>(idx0)]);
+        }
+
+        const float clampedWarmth = juce::jlimit(120.0f, 16000.0f, warmth);
+        warmthFilterL.setCutoffFrequency(clampedWarmth);
+        warmthFilterR.setCutoffFrequency(clampedWarmth);
+
+        const float filteredL = warmthFilterL.processSample(0, delayedL);
+        const float filteredR = warmthFilterR.processSample(0, delayedR);
+
+        const float dryL = (totalNumInputChannels > 0) ? buffer.getSample(0, i) : 0.0f;
+        const float dryR = (totalNumInputChannels > 1) ? buffer.getSample(1, i) : dryL;
+
+        // Granular smear + Paul stretch stage
+        const int grainBufSize = static_cast<int> (grainBufferL.size());
+        float smearedL = 0.0f;
+        float smearedR = 0.0f;
+
+        if (grainBufSize > 4)
+        {
+            grainBufferL[static_cast<size_t> (grainWriteIndex)] = dryL + filteredL * 0.35f;
+            grainBufferR[static_cast<size_t> (grainWriteIndex)] = dryR + filteredR * 0.35f;
+
+            const float stretchAmount = std::abs(paulStretch);
+            const double grainSeconds = 0.08 + 0.14 * static_cast<double> (stretchAmount); // ~80 ms up to ~220 ms
+            const int grainLengthSamples = juce::jmax(64, static_cast<int> (grainSeconds * currentSampleRate));
+            const int hopIntervalSamples = juce::jmax(32, grainLengthSamples / 4);
+
+            // Negative paulStretch -> slower playback rate (down to ~0.25x); positive -> faster (up to ~2.5x)
+            const double stretchRate = (paulStretch < 0.0f)
+                ? juce::jmap(static_cast<double>(paulStretch), -1.0, 0.0, 0.25, 1.0)
+                : juce::jmap(static_cast<double>(paulStretch), 0.0, 1.0, 1.0, 2.5);
+
+            if (grainSpawnCounter <= 0)
+            {
+                int slot = 0;
+                for (int g = 1; g < numGrains; ++g)
+                {
+                    if (!grainsL[static_cast<size_t>(g)].active)
+                    {
+                        slot = g;
+                        break;
+                    }
+                }
+
+                const double offsetSamples = (0.02 + 0.12 * std::abs(static_cast<double>(nextJitter()))) * currentSampleRate;
+                const double startPos = static_cast<double>(grainWriteIndex) - offsetSamples;
+                const double rate = stretchRate + 0.015 * static_cast<double> (nextJitter());
+
+                Grain& gL = grainsL[static_cast<size_t> (slot)];
+                Grain& gR = grainsR[static_cast<size_t> (slot)];
+
+                gL.active = true;
+                gL.age = 0;
+                gL.length = grainLengthSamples;
+                gL.readPos = startPos;
+                gL.playbackRate = rate;
+
+                gR.active = true;
+                gR.age = 0;
+                gR.length = grainLengthSamples;
+                gR.readPos = startPos + 0.01 * currentSampleRate;
+                gR.playbackRate = rate;
+
+                grainSpawnCounter = hopIntervalSamples;
+            }
+            else
+            {
+                --grainSpawnCounter;
+            }
+
+            for (int g = 0; g < numGrains; ++g)
+            {
+                Grain& gL = grainsL[static_cast<size_t>(g)];
+                Grain& gR = grainsR[static_cast<size_t>(g)];
+
+                if (gL.active)
+                {
+                    const float progress = static_cast<float>(gL.age) / static_cast<float>(juce::jmax(1, gL.length));
+                    const float window = 0.5f * (1.0f - std::cos(juce::MathConstants<float>::twoPi * progress));
+
+                    smearedL += readInterpolated(grainBufferL, gL.readPos) * window;
+                    gL.readPos += gL.playbackRate;
+                    ++gL.age;
+                    if (gL.age >= gL.length)
+                        gL.active = false;
+                }
+
+                if (gR.active)
+                {
+                    const float progress = static_cast<float> (gR.age) / static_cast<float> (juce::jmax(1, gR.length));
+                    const float window = 0.5f * (1.0f - std::cos(juce::MathConstants<float>::twoPi * progress));
+
+                    smearedR += readInterpolated(grainBufferR, gR.readPos) * window;
+                    gR.readPos += gR.playbackRate;
+                    ++gR.age;
+                    if (gR.age >= gR.length)
+                        gR.active = false;
+                }
+            }
+
+            const float activeBoost = 1.0f + stretchAmount * 0.5f;
+            const float smearGain = smear * 0.6f * activeBoost;
+            smearedL *= smearGain;
+            smearedR *= smearGain;
+
+            grainWriteIndex = (grainWriteIndex + 1) % grainBufSize;
+        }
+
+        const float wetL = filteredL + smearedL;
+        const float wetR = filteredR + smearedR;
+
+        float nextInL = dryL;
+        float nextInR = dryR;
+
+        if (stereoMode == 1 && totalNumInputChannels >= 2)
+        {
+            nextInL = dryL + wetR * safeFeedback;
+            nextInR = dryR + wetL * safeFeedback;
+        }
+        else
+        {
+            nextInL = dryL + wetL * safeFeedback;
+            nextInR = dryR + wetR * safeFeedback;
+        }
+
+        if (bufSize > 0)
+        {
+            delayBufferL[static_cast<size_t> (delayWriteIndex)] = nextInL;
+            delayBufferR[static_cast<size_t> (delayWriteIndex)] = nextInR;
+            delayWriteIndex = (delayWriteIndex + 1) % bufSize;
+        }
+
+        if (totalNumInputChannels > 0)
+        {
+            const float outL = dryL * (1.0f - mix) + wetL * mix;
+            buffer.setSample(0, i, outL);
+        }
+
+        if (totalNumInputChannels > 1)
+        {
+            const float outR = dryR * (1.0f - mix) + wetR * mix;
+            buffer.setSample(1, i, outR);
+        }
+    }
+}
+
+//==============================================================================
+bool VaporFolkDelayAudioProcessor::hasEditor() const
+{
+    return true; // (change this to false if you choose to not supply an editor)
+}
+
+juce::AudioProcessorEditor* VaporFolkDelayAudioProcessor::createEditor()
+{
+    return new VaporFolkDelayAudioProcessorEditor (*this);
+}
+
+//==============================================================================
+void VaporFolkDelayAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    // You should use this method to store your parameters in the memory block.
+    // You could do that either as raw data, or use the XML or ValueTree classes
+    // as intermediaries to make it easy to save and load complex data.
+	auto state = apvts.copyState();
+	std::unique_ptr<juce::XmlElement> xml(state.createXml());
+	if (xml != nullptr)
+	{
+		copyXmlToBinary(*xml, destData);
+	}
+}
+
+void VaporFolkDelayAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    // You should use this method to restore your parameters from this memory block,
+    // whose contents will have been created by the getStateInformation() call.
+	std::unique_ptr<juce::XmlElement> xmlState(getXmlFromBinary(data, sizeInBytes));
+	if (xmlState != nullptr)
+	{
+		if (xmlState->hasTagName(apvts.state.getType()))
+		{
+			apvts.replaceState(juce::ValueTree::fromXml(*xmlState));
+		}
+	}
+}
+
+//==============================================================================
+// This creates new instances of the plugin..
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new VaporFolkDelayAudioProcessor();
+}
+
+//==============================================================================
+// This creates a new parameter layout for the AudioProcessorValueTreeState
+juce::AudioProcessorValueTreeState::ParameterLayout VaporFolkDelayAudioProcessor::createParameterLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+	// Add parameters here
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "mix", 1 },
+        "Mix",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f, 1.0f),
+        0.5f));
+    
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "smear", 1 },
+        "Smear",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f, 1.0f),
+        0.35f));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "feedback", 1 },
+        "Feedback",
+        juce::NormalisableRange<float>(0.0f, 0.95f, 0.001f, 1.0f),
+        0.4f));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "delayTime", 1 },
+        "Delay Time",
+        juce::NormalisableRange<float>(20.0f, 2000.0f, 1.0f, 0.5f),
+        350.0f));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "warp", 1 },
+        "Warp",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f, 1.0f),
+        0.25f));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "warmth", 1 },
+        "Warmth",
+        juce::NormalisableRange<float>(120.0f, 16000.0f, 1.0f, 0.25f),
+        4500.0f));
+
+	layout.add(std::make_unique<juce::AudioParameterChoice>(
+		juce::ParameterID{ "stereoMode", 1 },
+		"Stereo Mode",
+		juce::StringArray{ "Mono", "Stereo", "Ping Pong" },
+		0));
+	layout.add(std::make_unique<juce::AudioParameterFloat>(
+		juce::ParameterID{ "paulStretch", 1 },
+		"Paul Stretch",
+		juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f, 1.0f),
+		0.0f));
+    
+	return layout;
+}

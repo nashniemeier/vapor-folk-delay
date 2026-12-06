@@ -1,0 +1,120 @@
+/*
+  ==============================================================================
+
+    This file contains the basic framework code for a JUCE plugin processor.
+
+  ==============================================================================
+*/
+
+#pragma once
+
+#include <JuceHeader.h>
+#include <array>
+#include <vector>
+#include <cmath>
+
+//==============================================================================
+/**
+*/
+class VaporFolkDelayAudioProcessor  : public juce::AudioProcessor
+{
+public:
+
+    // Added Items
+    juce::AudioProcessorValueTreeState apvts;
+
+    //==============================================================================
+    VaporFolkDelayAudioProcessor();
+    ~VaporFolkDelayAudioProcessor() override;
+
+    //==============================================================================
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override;
+
+   #ifndef JucePlugin_PreferredChannelConfigurations
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+   #endif
+
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    //==============================================================================
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override;
+
+    //==============================================================================
+    const juce::String getName() const override;
+
+    bool acceptsMidi() const override;
+    bool producesMidi() const override;
+    bool isMidiEffect() const override;
+    double getTailLengthSeconds() const override;
+
+    //==============================================================================
+    int getNumPrograms() override;
+    int getCurrentProgram() override;
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
+    void changeProgramName (int index, const juce::String& newName) override;
+
+    //==============================================================================
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+private:
+
+	// Parameters
+	static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+	std::atomic<float>* mixParam = nullptr;
+	std::atomic<float>* smearParam = nullptr;
+	std::atomic<float>* feedbackParam = nullptr;
+	std::atomic<float>* delayTimeParam = nullptr;
+	std::atomic<float>* warpParam = nullptr;
+	std::atomic<float>* warmthParam = nullptr;
+	std::atomic<float>* stereoModeParam = nullptr;
+	std::atomic<float>* paulStretchParam = nullptr;
+
+	double currentSampleRate = 44100.0;
+	juce::SmoothedValue<float> mixSmoothed;
+	juce::SmoothedValue<float> smearSmoothed;
+	juce::SmoothedValue<float> feedbackSmoothed;
+	juce::SmoothedValue<float> delayTimeSmoothed;
+	juce::SmoothedValue<float> warpSmoothed;
+	juce::SmoothedValue<float> warmthSmoothed;
+	juce::SmoothedValue<float> paulStretchSmoothed;
+
+    // Delay States
+	std::vector<float> delayBufferL;
+	std::vector<float> delayBufferR;
+	juce::AudioBuffer<float> delayBuffer;
+	int delayWriteIndex = 0;
+    
+    // Tape Warp states
+    double warpPhase = 0.0; // for LFO phase accumulator
+    juce::dsp::StateVariableTPTFilter<float> warmthFilterL;
+	juce::dsp::StateVariableTPTFilter<float> warmthFilterR;
+
+    // Granular Smear
+    struct Grain
+    {
+        bool active = false;
+        int age = 0;
+        int length = 1;
+        double readPos = 0.0;
+		double playbackRate = 1.0;
+    };
+
+    static constexpr int numGrains = 8;
+    std::array<Grain, numGrains> grainsL;
+	std::array<Grain, numGrains> grainsR;
+
+	std::vector<float> grainBufferL;
+	std::vector<float> grainBufferR;
+	int grainWriteIndex = 0;
+	int grainSpawnCounter = 0;
+	uint32_t grainRngState = 0x12345678u; // Random number generator state for grain spawning
+
+    //==============================================================================
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VaporFolkDelayAudioProcessor)
+
+};

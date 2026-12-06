@@ -1,0 +1,16 @@
+# Build outputs and IDE temp files
+Builds/
+build/
+out/
+x64/
+.vs/
+*.user
+*.suo
+*.ilk
+*.pdb
+*.obj
+*.log
+*.tlog
+*.lastbuildstate
+*.idb
+*.ipdb
