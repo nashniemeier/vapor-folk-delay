@@ -48,7 +48,7 @@ VaporFolkDelayAudioProcessorEditor::VaporFolkDelayAudioProcessorEditor(VaporFolk
     stereoModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         audioProcessor.apvts, "stereoMode", stereoModeBox);
 
-    setSize(660, 320);
+    setSize(860, 480);
 }
 
 VaporFolkDelayAudioProcessorEditor::~VaporFolkDelayAudioProcessorEditor() = default;

@@ -110,13 +110,14 @@ void VaporFolkDelayAudioProcessor::changeProgramName (int index, const juce::Str
 //==============================================================================
 void VaporFolkDelayAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    const int pitchBufLen = juce::jmax(1, static_cast<int> (sampleRate * 4.0));
+    const int pitchBufLen = juce::jmax(256, static_cast<int> (sampleRate * 0.2));
     pitchBufferL.assign(static_cast<size_t> (pitchBufLen), 0.0f);
     pitchBufferR.assign(static_cast<size_t> (pitchBufLen), 0.0f);
     pitchWriteIndex = 0;
 
-    pitchReadPosA = 0.0;
-    pitchReadPosB = static_cast<double> (pitchBufLen / 2);
+	const double initialLag = static_cast<double> (pitchBufLen) * 0.25;
+    pitchReadPosA = std::fmod(static_cast<double> (pitchWriteIndex) - initialLag + static_cast<double> (pitchBufLen), static_cast<double> (pitchBufLen));    pitchReadPosB = static_cast<double> (pitchBufLen / 2);
+    pitchReadPosB = pitchReadPosA;
     pitchCrossfade = 0.0f;
     usingHeadA = true;
 
@@ -469,8 +470,8 @@ void VaporFolkDelayAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
                 usingHeadA = !usingHeadA;
                 pitchCrossfade = 1.0f;
 
-                const double safeLag = static_cast<double>(pBufSize) * 0.25;
-                double newPos = static_cast<double>(pitchWriteIndex) - safeLag;
+                const double safeLag = juce::jmin(static_cast<double> (pBufSize) * 0.5, currentSampleRate * 0.04);
+                double newPos = static_cast<double> (pitchWriteIndex) - safeLag;
                 while (newPos < 0.0)
                     newPos += static_cast<double>(pBufSize);
 
