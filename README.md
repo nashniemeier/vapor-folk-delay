@@ -24,21 +24,14 @@ Input (Dry) ──► Circular Delay Buffer ──► Tape Warp (LFO) ──► 
 - Ping-Pong: Cross-feeds left echoes into the right channel and right echoes into the left channel, bouncing repeats back and forth across the stereo field.
 
 ## Tape Character
-- Warp: Modulates the delay read head with a subtle 0.85 Hz sine LFO (up to ±6 ms excursion), introducing vintage tape wow and flutter pitch drift.
+- Warp: Modulates the delay read head by up to +/-6 ms. Set the LFO Rate from 0.05-8 Hz and choose Triangle, Saw, Square, Random Sine, or Random Square motion for tape-style pitch drift and rhythmic modulation.
 
-- Warmth (Hz): A state-variable low-pass filter (120 Hz – 16,000 Hz) placed inside the feedback loop. Lowering the cutoff progressively darkens each repeat like aging magnetic tape; raising it keeps echoes bright and open.
+- Warmth (Hz): A state-variable low-pass filter (120 Hz - 16,000 Hz) placed inside the feedback loop. Lowering the cutoff progressively darkens each repeat like aging magnetic tape; raising it keeps echoes bright and open.
 
 ## Granular Texture
-- Smear: Blends in an 8-grain, Hann-windowed granular cloud engine with randomized read offsets and subtle stereo/pitch micro-jitter, blurring sharp transients into an ambient wash.
+- Smear: Blends an 8-grain, Hann-windowed cloud into the delayed signal.
 
-- Paul Stretch (-1.0 to +1.0, default 0.0): Controls grain duration (80 ms up to 220 ms) and read-head playback speed:
-
-  - 0.0 (Center): Standard playback speed (1.0x), focusing purely on granular smearing.
-
-  - Negative (< 0.0): Slows down grain playback speed (down to 0.25x), elongating notes into lush, frozen vaporwave pads.
-
-  - Positive (> 0.0): Speeds up grain playback speed (up to 2.5x), scrubbing rapidly forward through recent audio.
-  - Note, Paul Stretch does not sound exactly like it would normally, and rather acts as a pitching effect. It is currently more experimental than reliable
+- Grain Size (15-150 ms) sets each grain's duration; Density (1-4) sets the overlap for smooth crossfades. Time Flow (0.1x-1.0x) controls how quickly new grains move through the recent capture window, while Scatter (0-1) adds bounded position variation and subtle stereo micro-detune.
 
 ## Output
-- Mix: Blends between the unaffected dry input (0%) and the fully processed delay/granular signal (100%).
+- Wet Mix blends the processed signal with the unaffected input. Dry Level sets the input level, and Pitch Shift lowers the processed signal by up to two octaves.

@@ -38,12 +38,20 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
 
-    // Order matches: mix, smear, feedback, delayTime, warp, warmth
-    std::array<ParameterControl, 10> controls;
+    std::array<ParameterControl, 13> controls;
+
+    juce::GroupComponent delayGroup;
+    juce::GroupComponent warpGroup;
+    juce::GroupComponent grainGroup;
+    juce::GroupComponent outputGroup;
 
     juce::Label stereoModeLabel;
     juce::ComboBox stereoModeBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> stereoModeAttachment;
+
+    juce::Label warpLfoTypeLabel;
+    juce::ComboBox warpLfoTypeBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> warpLfoTypeAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VaporFolkDelayAudioProcessorEditor)
 };

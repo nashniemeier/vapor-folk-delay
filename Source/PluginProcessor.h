@@ -70,10 +70,14 @@ private:
 	std::atomic<float>* feedbackParam = nullptr;
 	std::atomic<float>* delayTimeParam = nullptr;
 	std::atomic<float>* warpParam = nullptr;
+	std::atomic<float>* warpRateParam = nullptr;
+	std::atomic<float>* warpLfoTypeParam = nullptr;
 	std::atomic<float>* warmthParam = nullptr;
 	std::atomic<float>* stereoModeParam = nullptr;
-	std::atomic<float>* paulStretchParam = nullptr;
-	std::atomic<float>* stretchMixParam = nullptr;
+	std::atomic<float>* grainSizeParam = nullptr;
+	std::atomic<float>* grainDensityParam = nullptr;
+	std::atomic<float>* timeRateParam = nullptr;
+	std::atomic<float>* textureJitterParam = nullptr;
 	std::atomic<float>* pitchStepsParam = nullptr;
 	std::atomic<float>* dryMixParam = nullptr;
 
@@ -83,9 +87,12 @@ private:
 	juce::SmoothedValue<float> feedbackSmoothed;
 	juce::SmoothedValue<float> delayTimeSmoothed;
 	juce::SmoothedValue<float> warpSmoothed;
+	juce::SmoothedValue<float> warpRateSmoothed;
 	juce::SmoothedValue<float> warmthSmoothed;
-	juce::SmoothedValue<float> paulStretchSmoothed;
-	juce::SmoothedValue<float> stretchMixSmoothed;
+	juce::SmoothedValue<float> grainSizeSmoothed;
+	juce::SmoothedValue<float> grainDensitySmoothed;
+	juce::SmoothedValue<float> timeRateSmoothed;
+	juce::SmoothedValue<float> textureJitterSmoothed;
 	juce::SmoothedValue<float> pitchStepsSmoothed;
 	juce::SmoothedValue<float> dryMixSmoothed;
 
@@ -106,7 +113,11 @@ private:
 	int delayWriteIndex = 0;
     
     // Tape Warp states
-    double warpPhase = 0.0; // for LFO phase accumulator
+    double warpPhase = 0.0;
+    int warpRandomHalfCycle = -1;
+    float warpRandomSineAmount = 1.0f;
+    float warpRandomSquareValue = 1.0f;
+    uint32_t warpRngState = 0x87654321u;
     juce::dsp::StateVariableTPTFilter<float> warmthFilterL;
 	juce::dsp::StateVariableTPTFilter<float> warmthFilterR;
 
@@ -128,9 +139,10 @@ private:
 	std::vector<float> grainBufferR;
 	int grainWriteIndex = 0;
 	int grainSpawnCounter = 0;
-	uint32_t grainRngState = 0x12345678u; // Random number generator state for grain spawning
+	double grainCaptureLag = 0.0;
+	uint32_t grainRngState = 0x12345678u;
 
-    //==============================================================================
+	//==============
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VaporFolkDelayAudioProcessor)
 
 };
